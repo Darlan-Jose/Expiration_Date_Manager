@@ -1,3 +1,7 @@
+from django.contrib import admin
+from django.urls import include, path
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+
 """
 URL configuration for mysite project.
 
@@ -18,6 +22,12 @@ from django.contrib import admin
 from django.urls import path
 
 urlpatterns = [
-    path('admin/', admin.site.urls),
+    path("admin/", admin.site.urls),
+    path("api/", include("produtos.urls")),
+    path("api/", include("usuarios.urls")),
+    # Login: POST {"username": "...", "password": "..."} -> retorna access + refresh
+    path("api/token/", TokenObtainPairView.as_view(), name="token_obtain_pair"),
+    # Renovação: POST {"refresh": "..."} -> retorna novo access token
+    path("api/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
 ]
 

@@ -91,8 +91,8 @@ DATABASES = {
     'default': {
         'ENGINE': "django.db.backends.postgresql",
         "NAME": os.environ.get("DB_NAME", "gerenciador_validades"),
-        "USER": os.environ.get("DB_USER", "cliente_py"),
-        "PASSWORD": os.environ.get("DB_PASSWORD", "DB_PASSWORD"),
+        "USER": os.environ.get("DB_USER"),
+        "PASSWORD": os.environ.get("DB_PASSWORD"),
         "HOST": os.environ.get("DB_HOST", "localhost"),
         "PORT": os.environ.get("DB_PORT", "5432"),
     }

@@ -12,12 +12,26 @@ class Categoria(models.Model):
     """
 
     nome = models.CharField(max_length=100, unique=True)
+    dias_atencao = models.PositiveIntegerField(
+        default=30,
+        help_text="A partir de quantos dias antes do vencimento o produto entra em nível 'Atenção'.",
+    )
+    dias_critico = models.PositiveIntegerField(
+        default=7,
+        help_text="A partir de quantos dias antes do vencimento o produto entra em nível 'Crítico'.",
+    )
 
     class Meta:
         db_table = "categorias"
         verbose_name = "Categoria"
         verbose_name_plural = "Categorias"
         ordering = ["nome"]
+
+    def clean(self):
+        if self.dias_critico >= self.dias_atencao:
+            raise ValidationError(
+                "'dias_critico' deve ser menor que 'dias_atencao'."
+            )
 
     def __str__(self):
         return self.nome

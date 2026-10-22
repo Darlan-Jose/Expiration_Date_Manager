@@ -6,7 +6,20 @@ from .models import Categoria, Produto
 class CategoriaSerializer(serializers.ModelSerializer):
     class Meta:
         model = Categoria
-        fields = ["id", "nome"]
+        fields = ["id", "nome", "dias_atencao", "dias_critico"]
+
+    def validate(self, attrs):
+        dias_atencao = attrs.get(
+            "dias_atencao", getattr(self.instance, "dias_atencao", None)
+        )
+        dias_critico = attrs.get(
+            "dias_critico", getattr(self.instance, "dias_critico", None)
+        )
+        if dias_critico is not None and dias_atencao is not None and dias_critico >= dias_atencao:
+            raise serializers.ValidationError(
+                "'dias_critico' deve ser menor que 'dias_atencao'."
+            )
+        return attrs
 
 
 class ProdutoSerializer(serializers.ModelSerializer):

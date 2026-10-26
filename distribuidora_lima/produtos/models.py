@@ -2,9 +2,65 @@ from datetime import timedelta
 
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils import timezone
 
 
-class Categoria(models.Model):
+class SoftDeleteQuerySet(models.QuerySet):
+    def ativos(self):
+        return self.filter(deletado_em__isnull=True)
+
+    def excluidos(self):
+        return self.filter(deletado_em__isnull=False)
+
+
+class SoftDeleteManager(models.Manager):
+    """
+    Manager padrão (`objects`): só enxerga registros não excluídos.
+    Usado pela API (DRF) e por qualquer código que não deva ver itens
+    "excluídos" pelo Gerente.
+    """
+
+    def get_queryset(self):
+        return SoftDeleteQuerySet(self.model, using=self._db).ativos()
+
+
+class TodosOsRegistrosManager(models.Manager):
+    """
+    Manager sem filtro (`all_objects`): enxerga tudo, inclusive excluídos.
+    Usado pelo Django Admin, para restaurar ou excluir de verdade.
+    """
+
+    def get_queryset(self):
+        return SoftDeleteQuerySet(self.model, using=self._db)
+
+
+class SoftDeleteModel(models.Model):
+    deletado_em = models.DateTimeField(null=True, blank=True, default=None)
+
+    objects = SoftDeleteManager()
+    all_objects = TodosOsRegistrosManager()
+
+    class Meta:
+        abstract = True
+        base_manager_name = "all_objects"
+
+    @property
+    def esta_excluido(self):
+        return self.deletado_em is not None
+
+    def delete(self, using=None, keep_parents=False):
+        self.deletado_em = timezone.now()
+        self.save(update_fields=["deletado_em"])
+
+    def hard_delete(self, using=None, keep_parents=False):
+        return super().delete(using=using, keep_parents=keep_parents)
+
+    def restore(self):
+        self.deletado_em = None
+        self.save(update_fields=["deletado_em"])
+
+
+class Categoria(SoftDeleteModel):
     """
     Tabela normalizada de categorias (Limpeza, Frios, Produtos de beleza, etc.).
     Evita categorias digitadas de forma inconsistente ("frios", "Frios",
@@ -21,7 +77,7 @@ class Categoria(models.Model):
         help_text="A partir de quantos dias antes do vencimento o produto entra em nível 'Crítico'.",
     )
 
-    class Meta:
+    class Meta(SoftDeleteModel.Meta):
         db_table = "categorias"
         verbose_name = "Categoria"
         verbose_name_plural = "Categorias"
@@ -38,11 +94,11 @@ class Categoria(models.Model):
 
 
 def get_categoria_padrao():
-    categoria, _ = Categoria.objects.get_or_create(nome="Sem Categoria")
+    categoria, _ = Categoria.all_objects.get_or_create(nome="Sem Categoria")
     return categoria.pk
 
 
-class Produto(models.Model):
+class Produto(SoftDeleteModel):
 
     class NivelVencimento(models.IntegerChoices):
         OK = 0, "OK"
@@ -77,7 +133,7 @@ class Produto(models.Model):
         max_length=50, null=True, blank=True, unique=True
     )
 
-    class Meta:
+    class Meta(SoftDeleteModel.Meta):
         db_table = "produtos"
         verbose_name = "Produto"
         verbose_name_plural = "Produtos"
@@ -93,8 +149,6 @@ class Produto(models.Model):
         # Se só tempo_vencimento foi informado, calcula data_validade
         # a partir da data de cadastro (ou de hoje, na criação).
         if not self.data_validade and self.tempo_vencimento:
-            from django.utils import timezone
-
             base = self.data_cadastro or timezone.now()
             self.data_validade = base + timedelta(days=self.tempo_vencimento)
 

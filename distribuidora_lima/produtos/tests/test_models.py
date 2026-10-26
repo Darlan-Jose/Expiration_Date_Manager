@@ -87,10 +87,31 @@ class ProdutoModelTests(TestCase):
         with self.assertRaises(IntegrityError):
             self._criar_produto(tempo_vencimento=5, codigo_barra="789123000111")
 
-    def test_nao_permite_excluir_categoria_com_produtos_vinculados(self):
+    def test_hard_delete_nao_permite_excluir_categoria_com_produtos_vinculados(self):
         self._criar_produto(tempo_vencimento=5)
         with self.assertRaises(ProtectedError):
-            self.categoria.delete()
+            self.categoria.hard_delete()
+
+    def test_delete_e_soft_apenas_marca_deletado_em(self):
+        produto = self._criar_produto(tempo_vencimento=5)
+        produto.delete()
+
+        self.assertTrue(Produto.all_objects.filter(pk=produto.pk).exists())
+        self.assertFalse(Produto.objects.filter(pk=produto.pk).exists())
+
+        produto.refresh_from_db()
+        self.assertIsNotNone(produto.deletado_em)
+        self.assertTrue(produto.esta_excluido)
+
+    def test_restore_desfaz_soft_delete(self):
+        produto = self._criar_produto(tempo_vencimento=5)
+        produto.delete()
+        produto.restore()
+
+        self.assertTrue(Produto.objects.filter(pk=produto.pk).exists())
+        produto.refresh_from_db()
+        self.assertIsNone(produto.deletado_em)
+        self.assertFalse(produto.esta_excluido)
 
     def test_str_com_lote(self):
         produto = self._criar_produto(tempo_vencimento=5, lote="L001")

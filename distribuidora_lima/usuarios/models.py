@@ -25,5 +25,11 @@ class Usuario(AbstractUser):
         verbose_name = "Usuário"
         verbose_name_plural = "Usuários"
 
+    def save(self, *args, **kwargs):
+        if self.tipo_funcionario == self.TipoFuncionario.ADMIN:
+            self.is_staff = True
+            self.is_superuser = True
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return self.get_full_name() or self.username

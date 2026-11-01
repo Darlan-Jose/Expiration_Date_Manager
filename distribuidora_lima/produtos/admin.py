@@ -1,14 +1,14 @@
 from django.contrib import admin
 
-from .models import Categoria, Produto
+from .models import Categoria, Lote, Produto, ProdutoSKU
 
 
 class SoftDeleteAdminMixin:
     """
+    Mixin de admin compartilhado por CategoriaAdmin, ProdutoAdmin e LoteAdmin.
     Faz o Admin (tela do ADMIN) enxergar TODOS os registros, inclusive os
     soft-deletados pelo Gerente, e adiciona ações para restaurar ou excluir
-    de verdade — sem depender do comportamento padrão de "Delete" do Django
-    (que aqui está sobrescrito no model para ser soft delete).
+    de verdade.
     """
 
     def get_queryset(self, request):
@@ -51,20 +51,33 @@ class CategoriaAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
     search_fields = ("nome",)
 
 
+class ProdutoSKUInline(admin.TabularInline):
+    model = ProdutoSKU
+    extra = 1
+
+
 @admin.register(Produto)
 class ProdutoAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
+    list_display = ("nome", "categoria", "preco_venda", "excluido")
+    list_filter = ("categoria", "deletado_em")
+    search_fields = ("nome", "skus__codigo_barras")
+    autocomplete_fields = ("categoria",)
+    inlines = [ProdutoSKUInline]
+
+
+@admin.register(Lote)
+class LoteAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
     list_display = (
-        "nome",
-        "categoria",
-        "lote",
-        "valor",
+        "nome_lote",
+        "produto",
+        "quantidade",
+        "custo_unitario_compra",
         "data_validade",
         "nivel_vencimento",
-        "codigo_barra",
         "excluido",
     )
-    list_filter = ("categoria", "nivel_vencimento", "deletado_em")
-    search_fields = ("nome", "codigo_barra", "lote")
-    autocomplete_fields = ("categoria",)
+    list_filter = ("produto__categoria", "nivel_vencimento", "deletado_em")
+    search_fields = ("nome_lote", "produto__nome")
+    autocomplete_fields = ("produto",)
     date_hierarchy = "data_validade"
-    readonly_fields = ("data_cadastro",)
+    readonly_fields = ("nome_lote", "data_cadastro")

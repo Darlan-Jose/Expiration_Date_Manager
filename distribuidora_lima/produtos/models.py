@@ -1,7 +1,8 @@
 from datetime import timedelta
 
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
+from django.db.models import F
 from django.utils import timezone
 
 
@@ -65,16 +66,18 @@ class Categoria(SoftDeleteModel):
     Tabela normalizada de categorias (Limpeza, Frios, Produtos de beleza, etc.).
     Evita categorias digitadas de forma inconsistente ("frios", "Frios",
     "FRIOS" virando 3 categorias diferentes).
+    Também guarda os thresholds (em dias) usados para calcular o
+    nivel_vencimento dos lotes dessa categoria.
     """
 
     nome = models.CharField(max_length=100, unique=True)
     dias_atencao = models.PositiveIntegerField(
         default=30,
-        help_text="A partir de quantos dias antes do vencimento o produto entra em nível 'Atenção'.",
+        help_text="A partir de quantos dias antes do vencimento o lote entra em nível 'Atenção'.",
     )
     dias_critico = models.PositiveIntegerField(
         default=7,
-        help_text="A partir de quantos dias antes do vencimento o produto entra em nível 'Crítico'.",
+        help_text="A partir de quantos dias antes do vencimento o lote entra em nível 'Crítico'.",
     )
 
     class Meta(SoftDeleteModel.Meta):
@@ -100,43 +103,112 @@ def get_categoria_padrao():
 
 class Produto(SoftDeleteModel):
 
-    class NivelVencimento(models.IntegerChoices):
-        OK = 0, "OK"
-        ATENCAO = 1, "Atenção"
-        CRITICO = 2, "Crítico"
-        VENCIDO = 3, "Vencido"
-
     nome = models.CharField(max_length=255)
-    lote = models.CharField(max_length=100, null=True, blank=True)
     categoria = models.ForeignKey(
         Categoria,
         on_delete=models.PROTECT,
         default=get_categoria_padrao,
         related_name="produtos",
     )
-    valor_aquisicao = models.FloatField(null=True, blank=True)
-    valor = models.FloatField()
-    qtd_lote = models.PositiveIntegerField(null=True, blank=True)
+    preco_venda = models.FloatField(help_text="Valor em R$ pelo qual o produto é vendido.")
+
+    class Meta(SoftDeleteModel.Meta):
+        db_table = "produtos"
+        verbose_name = "Produto"
+        verbose_name_plural = "Produtos"
+        ordering = ["nome"]
+
+    def __str__(self):
+        return self.nome
+
+
+class ProdutoSKU(models.Model):
+
+    produto = models.ForeignKey(
+        Produto, on_delete=models.CASCADE, related_name="skus"
+    )
+    codigo_barras = models.CharField(max_length=50, unique=True)
+
+    class Meta:
+        db_table = "produto_skus"
+        verbose_name = "SKU / Código de barras"
+        verbose_name_plural = "SKUs / Códigos de barra"
+
+    def __str__(self):
+        return f"{self.codigo_barras} ({self.produto.nome})"
+
+
+class ContadorLote(models.Model):
+    """
+    Tabela auxiliar (não é exposta na API/Admin) usada só para gerar o
+    sequencial de `nome_lote` de forma segura contra concorrência.
+
+    A trava (select_for_update) é feita na LINHA deste contador, não na
+    tabela Lote inteira.
+    """
+
+    produto = models.ForeignKey(Produto, on_delete=models.CASCADE)
+    data = models.DateField()
+    sequencial = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "contadores_lote"
+        unique_together = ("produto", "data")
+
+    @classmethod
+    def proximo_sequencial(cls, produto, data):
+        with transaction.atomic():
+            contador, _ = cls.objects.select_for_update().get_or_create(
+                produto=produto, data=data
+            )
+            contador.sequencial = F("sequencial") + 1
+            contador.save(update_fields=["sequencial"])
+            contador.refresh_from_db(fields=["sequencial"])
+            return contador.sequencial
+
+
+class Lote(SoftDeleteModel):
+    """
+    Cada lote de um produto: quantidade, custo de aquisição, validade e o
+    nível de vencimento calculado. `nome_lote` é 100% gerado pelo sistema
+    (nunca digitado pelo usuário) no formato:
+
+        AAAAMMDD-P{produto_id}-{sequencial:03d}
+        ex: 20260707-P12-001
+    """
+
+    class NivelVencimento(models.IntegerChoices):
+        OK = 0, "OK"
+        ATENCAO = 1, "Atenção"
+        CRITICO = 2, "Crítico"
+        VENCIDO = 3, "Vencido"
+
+    produto = models.ForeignKey(
+        Produto, on_delete=models.PROTECT, related_name="lotes"
+    )
+    nome_lote = models.CharField(
+        max_length=40,
+        unique=True,
+        editable=False,  
+        blank=True,       
+    )
+    quantidade = models.PositiveIntegerField()
+    custo_unitario_compra = models.FloatField(null=True, blank=True)
     nivel_vencimento = models.IntegerField(
-        choices=NivelVencimento.choices,
-        null=True,
-        blank=True,
+        choices=NivelVencimento.choices, null=True, blank=True
     )
     data_cadastro = models.DateTimeField(auto_now_add=True)
     data_validade = models.DateTimeField(null=True, blank=True)
     tempo_vencimento = models.PositiveIntegerField(
         null=True,
         blank=True,
-        help_text="Dias até o vencimento, para produtos sem data fixa.",
-    )
-    codigo_barra = models.CharField(
-        max_length=50, null=True, blank=True, unique=True
+        help_text="Dias até o vencimento, para lotes sem data fixa.",
     )
 
     class Meta(SoftDeleteModel.Meta):
-        db_table = "produtos"
-        verbose_name = "Produto"
-        verbose_name_plural = "Produtos"
+        db_table = "lotes"
+        verbose_name = "Lote"
+        verbose_name_plural = "Lotes"
         ordering = ["data_validade"]
 
     def clean(self):
@@ -153,7 +225,13 @@ class Produto(SoftDeleteModel):
             self.data_validade = base + timedelta(days=self.tempo_vencimento)
 
         self.clean()
+
+        if not self.pk and not self.nome_lote:
+            hoje = timezone.now().date()
+            sequencial = ContadorLote.proximo_sequencial(self.produto, hoje)
+            self.nome_lote = f"{hoje:%Y%m%d}-P{self.produto_id}-{sequencial:03d}"
+
         super().save(*args, **kwargs)
 
     def __str__(self):
-        return f"{self.nome} (lote: {self.lote or '-'})"
+        return self.nome_lote or f"(lote não salvo, produto: {self.produto_id})"

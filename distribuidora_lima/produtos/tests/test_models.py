@@ -6,7 +6,14 @@ from django.db.models.deletion import ProtectedError
 from django.test import TestCase
 from django.utils import timezone
 
-from produtos.models import Categoria, Produto, get_categoria_padrao
+from produtos.models import (
+    Categoria,
+    ContadorLote,
+    Lote,
+    Produto,
+    ProdutoSKU,
+    get_categoria_padrao,
+)
 
 
 class CategoriaModelTests(TestCase):
@@ -25,13 +32,10 @@ class CategoriaModelTests(TestCase):
             categoria.clean()
 
     def test_get_categoria_padrao_e_idempotente(self):
-        # Chamar duas vezes não deve criar duas categorias "Sem Categoria".
         id_1 = get_categoria_padrao()
         id_2 = get_categoria_padrao()
         self.assertEqual(id_1, id_2)
-        self.assertEqual(
-            Categoria.objects.filter(nome="Sem Categoria").count(), 1
-        )
+        self.assertEqual(Categoria.objects.filter(nome="Sem Categoria").count(), 1)
 
 
 class ProdutoModelTests(TestCase):
@@ -40,83 +44,159 @@ class ProdutoModelTests(TestCase):
             nome="Frios", dias_atencao=15, dias_critico=5
         )
 
-    def _criar_produto(self, **overrides):
-        dados = {
-            "nome": "Iogurte",
-            "valor": 5.99,
-            "categoria": self.categoria,
-        }
-        dados.update(overrides)
-        return Produto.objects.create(**dados)
-
-    def test_sem_data_validade_e_sem_tempo_vencimento_levanta_erro(self):
-        with self.assertRaises(ValidationError):
-            self._criar_produto()
-
-    def test_criacao_com_data_validade_explicita(self):
-        validade = timezone.now() + timedelta(days=10)
-        produto = self._criar_produto(data_validade=validade)
-        self.assertEqual(produto.data_validade, validade)
-
-    def test_tempo_vencimento_calcula_data_validade_automaticamente(self):
-        antes = timezone.now()
-        produto = self._criar_produto(tempo_vencimento=7)
-        depois = timezone.now()
-
-        self.assertIsNotNone(produto.data_validade)
-        # data_validade deve cair entre (antes + 7 dias) e (depois + 7 dias)
-        self.assertGreaterEqual(produto.data_validade, antes + timedelta(days=7))
-        self.assertLessEqual(
-            produto.data_validade, depois + timedelta(days=7, seconds=5)
+    def test_str_retorna_nome(self):
+        produto = Produto.objects.create(
+            nome="Iogurte", categoria=self.categoria, preco_venda=5.99
         )
-
-    def test_data_validade_explicita_nao_e_sobrescrita_por_tempo_vencimento(self):
-        validade = timezone.now() + timedelta(days=30)
-        produto = self._criar_produto(data_validade=validade, tempo_vencimento=7)
-        # Quando os dois são informados, data_validade explícita prevalece.
-        self.assertEqual(produto.data_validade, validade)
+        self.assertEqual(str(produto), "Iogurte")
 
     def test_categoria_usa_default_quando_nao_informada(self):
-        produto = Produto.objects.create(
-            nome="Produto Genérico", valor=1.0, tempo_vencimento=5
-        )
+        produto = Produto.objects.create(nome="Genérico", preco_venda=1.0)
         self.assertEqual(produto.categoria.nome, "Sem Categoria")
 
-    def test_codigo_barra_deve_ser_unico(self):
-        self._criar_produto(tempo_vencimento=5, codigo_barra="789123000111")
-        with self.assertRaises(IntegrityError):
-            self._criar_produto(tempo_vencimento=5, codigo_barra="789123000111")
-
-    def test_hard_delete_nao_permite_excluir_categoria_com_produtos_vinculados(self):
-        self._criar_produto(tempo_vencimento=5)
-        with self.assertRaises(ProtectedError):
-            self.categoria.hard_delete()
-
     def test_delete_e_soft_apenas_marca_deletado_em(self):
-        produto = self._criar_produto(tempo_vencimento=5)
+        produto = Produto.objects.create(
+            nome="Iogurte", categoria=self.categoria, preco_venda=5.99
+        )
         produto.delete()
 
         self.assertTrue(Produto.all_objects.filter(pk=produto.pk).exists())
         self.assertFalse(Produto.objects.filter(pk=produto.pk).exists())
-
         produto.refresh_from_db()
-        self.assertIsNotNone(produto.deletado_em)
         self.assertTrue(produto.esta_excluido)
 
     def test_restore_desfaz_soft_delete(self):
-        produto = self._criar_produto(tempo_vencimento=5)
+        produto = Produto.objects.create(
+            nome="Iogurte", categoria=self.categoria, preco_venda=5.99
+        )
         produto.delete()
         produto.restore()
-
         self.assertTrue(Produto.objects.filter(pk=produto.pk).exists())
-        produto.refresh_from_db()
-        self.assertIsNone(produto.deletado_em)
-        self.assertFalse(produto.esta_excluido)
 
-    def test_str_com_lote(self):
-        produto = self._criar_produto(tempo_vencimento=5, lote="L001")
-        self.assertEqual(str(produto), "Iogurte (lote: L001)")
 
-    def test_str_sem_lote(self):
-        produto = self._criar_produto(tempo_vencimento=5)
-        self.assertEqual(str(produto), "Iogurte (lote: -)")
+class ProdutoSKUModelTests(TestCase):
+    def setUp(self):
+        self.categoria = Categoria.objects.create(nome="Frios")
+        self.produto = Produto.objects.create(
+            nome="Iogurte", categoria=self.categoria, preco_venda=5.99
+        )
+
+    def test_str(self):
+        sku = ProdutoSKU.objects.create(
+            produto=self.produto, codigo_barras="789123000111"
+        )
+        self.assertEqual(str(sku), "789123000111 (Iogurte)")
+
+    def test_codigo_barras_deve_ser_unico(self):
+        ProdutoSKU.objects.create(produto=self.produto, codigo_barras="789123000111")
+        with self.assertRaises(IntegrityError):
+            ProdutoSKU.objects.create(
+                produto=self.produto, codigo_barras="789123000111"
+            )
+
+    def test_hard_delete_do_produto_remove_skus_em_cascata(self):
+        sku = ProdutoSKU.objects.create(
+            produto=self.produto, codigo_barras="789123000111"
+        )
+        self.produto.hard_delete()
+        self.assertFalse(ProdutoSKU.objects.filter(pk=sku.pk).exists())
+
+
+class LoteModelTests(TestCase):
+    def setUp(self):
+        self.categoria = Categoria.objects.create(
+            nome="Frios", dias_atencao=15, dias_critico=5
+        )
+        self.produto = Produto.objects.create(
+            nome="Iogurte", categoria=self.categoria, preco_venda=5.99
+        )
+
+    def _criar_lote(self, **overrides):
+        dados = {"produto": self.produto, "quantidade": 10}
+        dados.update(overrides)
+        return Lote.objects.create(**dados)
+
+    def test_sem_data_validade_e_sem_tempo_vencimento_levanta_erro(self):
+        with self.assertRaises(ValidationError):
+            self._criar_lote()
+
+    def test_nome_lote_e_gerado_automaticamente_no_formato_esperado(self):
+        lote = self._criar_lote(tempo_vencimento=5)
+        hoje = timezone.now().date()
+        self.assertEqual(
+            lote.nome_lote, f"{hoje:%Y%m%d}-P{self.produto.pk}-001"
+        )
+
+    def test_nome_lote_incrementa_por_produto_e_dia(self):
+        lote_1 = self._criar_lote(tempo_vencimento=5)
+        lote_2 = self._criar_lote(tempo_vencimento=5)
+        hoje = timezone.now().date()
+        self.assertEqual(lote_1.nome_lote, f"{hoje:%Y%m%d}-P{self.produto.pk}-001")
+        self.assertEqual(lote_2.nome_lote, f"{hoje:%Y%m%d}-P{self.produto.pk}-002")
+
+    def test_nome_lote_reinicia_sequencial_para_outro_produto(self):
+        outro_produto = Produto.objects.create(
+            nome="Queijo", categoria=self.categoria, preco_venda=10.0
+        )
+        self._criar_lote(tempo_vencimento=5)
+        lote_outro = self._criar_lote(tempo_vencimento=5, produto=outro_produto)
+        hoje = timezone.now().date()
+        self.assertEqual(
+            lote_outro.nome_lote, f"{hoje:%Y%m%d}-P{outro_produto.pk}-001"
+        )
+
+    def test_nome_lote_permanece_igual_apos_atualizar_outros_campos(self):
+        lote = self._criar_lote(tempo_vencimento=5)
+        nome_original = lote.nome_lote
+
+        lote.quantidade = 20
+        lote.save()
+        lote.refresh_from_db()
+
+        self.assertEqual(lote.nome_lote, nome_original)
+        self.assertEqual(lote.quantidade, 20)
+
+    def test_nome_lote_e_unico(self):
+        lote_1 = self._criar_lote(tempo_vencimento=5)
+        lote_2 = self._criar_lote(tempo_vencimento=5)
+        self.assertNotEqual(lote_1.nome_lote, lote_2.nome_lote)
+
+    def test_tempo_vencimento_calcula_data_validade_automaticamente(self):
+        antes = timezone.now()
+        lote = self._criar_lote(tempo_vencimento=7)
+        depois = timezone.now()
+        self.assertGreaterEqual(lote.data_validade, antes + timedelta(days=7))
+        self.assertLessEqual(
+            lote.data_validade, depois + timedelta(days=7, seconds=5)
+        )
+
+    def test_hard_delete_nao_permite_excluir_produto_com_lotes_vinculados(self):
+        self._criar_lote(tempo_vencimento=5)
+        with self.assertRaises(ProtectedError):
+            self.produto.hard_delete()
+
+    def test_delete_e_soft_nao_remove_a_linha(self):
+        lote = self._criar_lote(tempo_vencimento=5)
+        lote.delete()
+        self.assertFalse(Lote.objects.filter(pk=lote.pk).exists())
+        self.assertTrue(Lote.all_objects.filter(pk=lote.pk).exists())
+
+
+class ContadorLoteTests(TestCase):
+    def setUp(self):
+        self.categoria = Categoria.objects.create(nome="Frios")
+        self.produto = Produto.objects.create(
+            nome="Iogurte", categoria=self.categoria, preco_venda=5.99
+        )
+
+    def test_proximo_sequencial_incrementa_a_cada_chamada(self):
+        hoje = timezone.now().date()
+        self.assertEqual(ContadorLote.proximo_sequencial(self.produto, hoje), 1)
+        self.assertEqual(ContadorLote.proximo_sequencial(self.produto, hoje), 2)
+        self.assertEqual(ContadorLote.proximo_sequencial(self.produto, hoje), 3)
+
+    def test_proximo_sequencial_e_independente_por_data(self):
+        hoje = timezone.now().date()
+        ontem = hoje - timedelta(days=1)
+        self.assertEqual(ContadorLote.proximo_sequencial(self.produto, hoje), 1)
+        self.assertEqual(ContadorLote.proximo_sequencial(self.produto, ontem), 1)

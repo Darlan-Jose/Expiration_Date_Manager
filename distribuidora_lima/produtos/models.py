@@ -197,6 +197,10 @@ class Lote(SoftDeleteModel):
     nivel_vencimento = models.IntegerField(
         choices=NivelVencimento.choices, null=True, blank=True
     )
+    esgotado = models.BooleanField(
+        default=False,
+        help_text="Lote sem estoque. Lotes esgotados não têm o nível de vencimento recalculado.",
+    )
     data_cadastro = models.DateTimeField(auto_now_add=True)
     data_validade = models.DateTimeField(null=True, blank=True)
     tempo_vencimento = models.PositiveIntegerField(
@@ -235,3 +239,10 @@ class Lote(SoftDeleteModel):
 
     def __str__(self):
         return self.nome_lote or f"(lote não salvo, produto: {self.produto_id})"
+
+    @property
+    def dias_vencido(self):
+        if not self.data_validade:
+            return None
+        dias = (timezone.now().date() - self.data_validade.date()).days
+        return dias if dias > 0 else None

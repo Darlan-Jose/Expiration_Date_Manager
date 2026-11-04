@@ -111,6 +111,33 @@ class CalcularNivelVencimentoCommandTests(TestCase):
 
     # --- Robustez do command ---
 
+    def test_lote_esgotado_nao_e_recalculado(self):
+        lote = self._criar_lote(dias_restantes=3)  # cairia em Crítico
+        Lote.objects.filter(pk=lote.pk).update(esgotado=True)
+
+        self._rodar_comando()
+
+        lote.refresh_from_db()
+        self.assertIsNone(lote.nivel_vencimento)  # nunca chegou a ser calculado
+
+    def test_lote_esgotado_mantem_nivel_vencimento_anterior_congelado(self):
+        lote = self._criar_lote(dias_restantes=20)  # OK
+        self._rodar_comando()
+        lote.refresh_from_db()
+        self.assertEqual(lote.nivel_vencimento, Lote.NivelVencimento.OK)
+
+        # Marca como esgotado e "avança" a validade pra Vencido manualmente,
+        # simulando o tempo passando sem o command ter rodado de novo.
+        Lote.objects.filter(pk=lote.pk).update(
+            esgotado=True, data_validade=timezone.now() - timedelta(days=5)
+        )
+
+        self._rodar_comando()
+
+        lote.refresh_from_db()
+        # Continua OK (valor antigo), não vira Vencido, porque foi pulado.
+        self.assertEqual(lote.nivel_vencimento, Lote.NivelVencimento.OK)
+
     def test_ignora_lote_sem_data_validade_sem_quebrar(self):
         lote = self._criar_lote(dias_restantes=20)
         # Força data_validade nula direto no banco (bypassa a validação do

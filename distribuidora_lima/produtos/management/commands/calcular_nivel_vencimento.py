@@ -11,15 +11,18 @@ class Command(BaseCommand):
     lote.
     """
 
-    help = "Recalcula o nivel_vencimento de todos os lotes com base nos thresholds da categoria do produto."
+    help = (
+        "Recalcula o nivel_vencimento de todos os lotes (exceto os marcados como "
+        "esgotados) com base nos thresholds da categoria do produto."
+    )
 
     def handle(self, *args, **options):
         hoje = timezone.now().date()
 
         lotes = list(
-            Lote.objects.select_related("produto", "produto__categoria").exclude(
-                data_validade__isnull=True
-            )
+            Lote.objects.select_related("produto", "produto__categoria")
+            .exclude(data_validade__isnull=True)
+            .exclude(esgotado=True)
         )
         para_atualizar = []
 

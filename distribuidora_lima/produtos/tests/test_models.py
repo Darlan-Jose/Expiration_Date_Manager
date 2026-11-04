@@ -181,6 +181,27 @@ class LoteModelTests(TestCase):
         self.assertFalse(Lote.objects.filter(pk=lote.pk).exists())
         self.assertTrue(Lote.all_objects.filter(pk=lote.pk).exists())
 
+    def test_esgotado_e_false_por_padrao(self):
+        lote = self._criar_lote(tempo_vencimento=5)
+        self.assertFalse(lote.esgotado)
+
+    def test_dias_vencido_e_none_quando_lote_ainda_nao_venceu(self):
+        lote = self._criar_lote(tempo_vencimento=10)
+        self.assertIsNone(lote.dias_vencido)
+
+    def test_dias_vencido_e_none_quando_vence_exatamente_hoje(self):
+        lote = self._criar_lote(data_validade=timezone.now())
+        self.assertIsNone(lote.dias_vencido)
+
+    def test_dias_vencido_calcula_dias_desde_o_vencimento(self):
+        validade = timezone.now() - timedelta(days=4)
+        lote = self._criar_lote(data_validade=validade)
+        self.assertEqual(lote.dias_vencido, 4)
+
+    def test_dias_vencido_e_none_sem_data_validade(self):
+        lote = Lote(produto=self.produto, quantidade=1)
+        self.assertIsNone(lote.dias_vencido)
+
 
 class ContadorLoteTests(TestCase):
     def setUp(self):

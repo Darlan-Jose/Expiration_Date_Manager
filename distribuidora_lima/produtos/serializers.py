@@ -39,6 +39,7 @@ class ProdutoSerializer(serializers.ModelSerializer):
 
 class LoteSerializer(serializers.ModelSerializer):
     produto_nome = serializers.CharField(source="produto.nome", read_only=True)
+    dias_vencido = serializers.ReadOnlyField()
 
     class Meta:
         model = Lote
@@ -50,6 +51,8 @@ class LoteSerializer(serializers.ModelSerializer):
             "quantidade",
             "custo_unitario_compra",
             "nivel_vencimento",
+            "esgotado",
+            "dias_vencido",
             "data_cadastro",
             "data_validade",
             "tempo_vencimento",

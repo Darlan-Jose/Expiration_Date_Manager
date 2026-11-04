@@ -74,10 +74,16 @@ class LoteAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
         "custo_unitario_compra",
         "data_validade",
         "nivel_vencimento",
+        "dias_vencido_display",
+        "esgotado",
         "excluido",
     )
-    list_filter = ("produto__categoria", "nivel_vencimento", "deletado_em")
+    list_filter = ("produto__categoria", "nivel_vencimento", "esgotado", "deletado_em")
     search_fields = ("nome_lote", "produto__nome")
     autocomplete_fields = ("produto",)
     date_hierarchy = "data_validade"
-    readonly_fields = ("nome_lote", "data_cadastro")
+    readonly_fields = ("nome_lote", "data_cadastro", "dias_vencido")
+
+    @admin.display(description="Dias vencido")
+    def dias_vencido_display(self, obj):
+        return obj.dias_vencido if obj.dias_vencido is not None else "-"

@@ -49,6 +49,7 @@ INSTALLED_APPS = [
     #Apps do projeto
     "usuarios",
     "produtos",
+    "gerente",
 ]
 
 # Modelo de usuário customizado
@@ -154,3 +155,6 @@ SIMPLE_JWT = {
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
 
+SESSION_COOKIE_AGE = 60 * 60 * 12
+LOGIN_URL = "gerente:login"
+LOGIN_REDIRECT_URL = "gerente:lote_list"

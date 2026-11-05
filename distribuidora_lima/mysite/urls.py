@@ -23,6 +23,7 @@ from django.urls import path
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("", include("gerente.urls")),
     path("api/", include("produtos.urls")),
     path("api/", include("usuarios.urls")),
     # Login: POST {"username": "...", "password": "..."} -> retorna access + refresh

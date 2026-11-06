@@ -112,7 +112,7 @@ class LoteModelTests(TestCase):
         )
 
     def _criar_lote(self, **overrides):
-        dados = {"produto": self.produto, "quantidade": 10}
+        dados = {"produto": self.produto, "quantidade": 10, "custo_unitario_compra": 3.5}
         dados.update(overrides)
         return Lote.objects.create(**dados)
 

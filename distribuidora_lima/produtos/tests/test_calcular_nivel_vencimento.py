@@ -34,6 +34,7 @@ class CalcularNivelVencimentoCommandTests(TestCase):
         return Lote.objects.create(
             produto=produto or self.produto,
             quantidade=10,
+            custo_unitario_compra=3.5,
             data_validade=validade,
         )
 

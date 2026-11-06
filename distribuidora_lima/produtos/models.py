@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
-from django.db.models import F
+from django.db.models import ExpressionWrapper, F, FloatField, Sum
 from django.utils import timezone
 
 
@@ -167,6 +167,47 @@ class ContadorLote(models.Model):
             return contador.sequencial
 
 
+class LoteQuerySet(SoftDeleteQuerySet):
+    """
+    QuerySet especializado de Lote, com os métodos usados no relatório de
+    prejuízo de lotes vencidos.
+    """
+
+    def vencidos(self):
+        return self.filter(nivel_vencimento=self.model.NivelVencimento.VENCIDO)
+
+    def com_prejuizo_calculavel(self):
+        return self.vencidos().exclude(esgotado=True).filter(
+            custo_unitario_compra__isnull=False
+        )
+
+    def sem_custo_cadastrado(self):
+        return self.vencidos().exclude(esgotado=True).filter(
+            custo_unitario_compra__isnull=True
+        )
+
+    def prejuizo_total(self):
+        resultado = self.com_prejuizo_calculavel().aggregate(
+            total=Sum(
+                ExpressionWrapper(
+                    F("quantidade") * F("custo_unitario_compra"),
+                    output_field=FloatField(),
+                )
+            )
+        )
+        return resultado["total"] or 0.0
+
+
+class LoteManager(SoftDeleteManager):
+    def get_queryset(self):
+        return LoteQuerySet(self.model, using=self._db).ativos()
+
+
+class LoteManagerTodos(TodosOsRegistrosManager):
+    def get_queryset(self):
+        return LoteQuerySet(self.model, using=self._db)
+
+
 class Lote(SoftDeleteModel):
     """
     Cada lote de um produto: quantidade, custo de aquisição, validade e o
@@ -193,7 +234,9 @@ class Lote(SoftDeleteModel):
         blank=True,       
     )
     quantidade = models.PositiveIntegerField()
-    custo_unitario_compra = models.FloatField(null=True, blank=True)
+    custo_unitario_compra = models.FloatField(
+        help_text="Custo unitário de aquisição. Usado também para calcular o prejuízo de lotes vencidos."
+    )
     nivel_vencimento = models.IntegerField(
         choices=NivelVencimento.choices, null=True, blank=True
     )
@@ -208,6 +251,9 @@ class Lote(SoftDeleteModel):
         blank=True,
         help_text="Dias até o vencimento, para lotes sem data fixa.",
     )
+
+    objects = LoteManager()
+    all_objects = LoteManagerTodos()
 
     class Meta(SoftDeleteModel.Meta):
         db_table = "lotes"
@@ -246,3 +292,13 @@ class Lote(SoftDeleteModel):
             return None
         dias = (timezone.now().date() - self.data_validade.date()).days
         return dias if dias > 0 else None
+
+    @property
+    def prejuizo(self):
+        if self.nivel_vencimento != self.NivelVencimento.VENCIDO:
+            return None
+        if self.esgotado:
+            return None
+        if self.custo_unitario_compra is None:
+            return None
+        return self.quantidade * self.custo_unitario_compra

@@ -55,6 +55,25 @@ class LoteForm(BootstrapFormMixin, forms.ModelForm):
         }
 
 
+class PrejuizoFiltroForm(BootstrapFormMixin, forms.Form):
+    data_inicio = forms.DateField(
+        required=False, widget=forms.DateInput(attrs={"type": "date"})
+    )
+    data_fim = forms.DateField(
+        required=False, widget=forms.DateInput(attrs={"type": "date"})
+    )
+
+    def clean(self):
+        cleaned_data = super().clean()
+        inicio = cleaned_data.get("data_inicio")
+        fim = cleaned_data.get("data_fim")
+        if inicio and fim and inicio > fim:
+            raise forms.ValidationError(
+                "A data inicial não pode ser depois da data final."
+            )
+        return cleaned_data
+
+
 class LoteFiltroForm(BootstrapFormMixin, forms.Form):
 
     categoria = forms.ModelChoiceField(

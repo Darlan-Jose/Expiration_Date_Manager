@@ -20,4 +20,5 @@ urlpatterns = [
     path("lotes/<int:pk>/editar/", views.LoteUpdateView.as_view(), name="lote_update"),
     path("lotes/<int:pk>/excluir/", views.LoteSoftDeleteView.as_view(), name="lote_delete"),
     path("lotes/<int:pk>/esgotado/", views.LoteToggleEsgotadoView.as_view(), name="lote_toggle_esgotado"),
+    path("relatorios/prejuizo/", views.PrejuizoListView.as_view(), name="prejuizo_list"),
 ]

@@ -22,6 +22,9 @@
                 <li class="nav-item">
                     <a class="nav-link" href="{% url 'gerente:categoria_list' %}">Categorias</a>
                 </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'gerente:prejuizo_list' %}">Prejuízo</a>
+                </li>
             </ul>
             <span class="navbar-text text-white me-3">Olá, {{ user.get_full_name|default:user.username }}</span>
             <form method="post" action="{% url 'gerente:logout' %}" class="d-inline">

@@ -1,14 +1,18 @@
+from datetime import timedelta
+
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.contrib.auth.views import LoginView, LogoutView
+from django.db.models import F, Sum
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse_lazy
+from django.utils import timezone
 from django.views.generic import CreateView, ListView, UpdateView, View
 
 from produtos.models import Categoria, Lote, Produto
 from usuarios.models import Usuario
 
-from .forms import CategoriaForm, LoginForm, LoteFiltroForm, LoteForm, ProdutoForm
+from .forms import CategoriaForm, LoginForm, LoteFiltroForm, LoteForm, PrejuizoFiltroForm, ProdutoForm
 
 
 class TelaLoginView(LoginView):
@@ -190,3 +194,65 @@ class LoteToggleEsgotadoView(GerenteRequiredMixin, View):
         messages.success(request, f"Lote {lote.nome_lote} {acao}.")
 
         return redirect(request.META.get("HTTP_REFERER") or reverse_lazy("gerente:lote_list"))
+
+
+class PrejuizoListView(GerenteRequiredMixin, ListView):
+    """
+    Lista lotes VENCIDOS (excluindo esgotados) dentro de um intervalo de
+    datas, com o valor de prejuízo de cada um (quantidade * custo unitário)
+    e o total do período.
+
+    O filtro de período é sobre `data_validade` — ou seja, "lotes que
+    venceram entre X e Y".
+    """
+
+    model = Lote
+    template_name = "gerente/prejuizo_list.html"
+    context_object_name = "lotes"
+    paginate_by = 50
+
+    def get_periodo_padrao(self):
+        hoje = timezone.now().date()
+        return hoje - timedelta(days=30), hoje
+
+    def get_queryset(self):
+        qs = (
+            Lote.objects.select_related("produto", "produto__categoria")
+            .filter(nivel_vencimento=Lote.NivelVencimento.VENCIDO, esgotado=False)
+            .annotate(valor_prejuizo=F("quantidade") * F("custo_unitario_compra"))
+        )
+
+        self.filtro_form = PrejuizoFiltroForm(self.request.GET or None)
+        data_inicio = data_fim = None
+        if self.filtro_form.is_valid():
+            data_inicio = self.filtro_form.cleaned_data.get("data_inicio")
+            data_fim = self.filtro_form.cleaned_data.get("data_fim")
+
+        if not data_inicio and not data_fim:
+            data_inicio, data_fim = self.get_periodo_padrao()
+
+        self.data_inicio = data_inicio
+        self.data_fim = data_fim
+
+        if data_inicio:
+            qs = qs.filter(data_validade__date__gte=data_inicio)
+        if data_fim:
+            qs = qs.filter(data_validade__date__lte=data_fim)
+
+        return qs.order_by("data_validade")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["filtro_form"] = self.filtro_form
+        context["data_inicio"] = self.data_inicio
+        context["data_fim"] = self.data_fim
+
+        total = self.object_list.aggregate(total=Sum(F("quantidade") * F("custo_unitario_compra")))
+        context["total_prejuizo"] = total["total"] or 0
+
+        hoje = timezone.now().date()
+        inicio_semana = hoje - timedelta(days=hoje.weekday())  # segunda-feira desta semana
+        context["atalho_semana"] = {"data_inicio": inicio_semana, "data_fim": hoje}
+        context["atalho_30_dias"] = {"data_inicio": hoje - timedelta(days=30), "data_fim": hoje}
+
+        return context

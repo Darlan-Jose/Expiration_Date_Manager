@@ -101,6 +101,31 @@ def get_categoria_padrao():
     return categoria.pk
 
 
+class RegraDesconto(models.Model):
+
+    categoria = models.ForeignKey(
+        Categoria, on_delete=models.CASCADE, related_name="regras_desconto"
+    )
+    percentual = models.FloatField(help_text="Percentual de desconto sugerido (0 a 100).")
+    dias_para_vencimento = models.PositiveIntegerField(
+        help_text="A regra passa a valer quando faltar esse número de dias (ou menos) para o vencimento."
+    )
+
+    class Meta:
+        db_table = "regras_desconto"
+        verbose_name = "Regra de desconto"
+        verbose_name_plural = "Regras de desconto"
+        unique_together = ("categoria", "percentual", "dias_para_vencimento")
+        ordering = ["categoria__nome", "-percentual"]
+
+    def clean(self):
+        if not (0 < self.percentual <= 100):
+            raise ValidationError("'percentual' deve estar entre 0 (exclusivo) e 100.")
+
+    def __str__(self):
+        return f"{self.categoria.nome}: {self.percentual}% a partir de {self.dias_para_vencimento} dia(s)"
+
+
 class Produto(SoftDeleteModel):
 
     nome = models.CharField(max_length=255)
@@ -302,3 +327,33 @@ class Lote(SoftDeleteModel):
         if self.custo_unitario_compra is None:
             return None
         return self.quantidade * self.custo_unitario_compra
+
+    def regra_desconto_aplicavel(self):
+        """
+        Entre as regras de desconto da categoria deste produto, retorna a
+        mais severa (maior percentual) cuja janela de dias já foi atingida
+        — ou None se o lote já venceu, não tem data_validade, ou nenhuma
+        regra da categoria se aplica ainda.
+        """
+        if not self.data_validade:
+            return None
+
+        dias_restantes = (self.data_validade.date() - timezone.now().date()).days
+        if dias_restantes < 0:
+            return None
+
+        candidatas = [
+            regra
+            for regra in self.produto.categoria.regras_desconto.all()
+            if regra.dias_para_vencimento >= dias_restantes
+        ]
+        if not candidatas:
+            return None
+        return max(candidatas, key=lambda regra: regra.percentual)
+
+    @property
+    def preco_sugerido_desconto(self):
+        regra = self.regra_desconto_aplicavel()
+        if not regra:
+            return None
+        return round(self.produto.preco_venda * (1 - regra.percentual / 100), 2)

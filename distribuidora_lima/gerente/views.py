@@ -9,11 +9,19 @@ from django.urls import reverse_lazy
 from django.utils import timezone
 from django.views.generic import CreateView, ListView, UpdateView, View
 
-from produtos.models import Categoria, Lote, Produto
+from produtos.models import Categoria, Lote, Produto, RegraDesconto
 from usuarios.models import Usuario
 
-from .forms import CategoriaForm, LoginForm, LoteFiltroForm, LoteForm, PrejuizoFiltroForm, ProdutoForm
-
+from .forms import (
+    CategoriaForm,
+    LoginForm,
+    LoteFiltroForm,
+    LoteForm,
+    PrejuizoFiltroForm,
+    ProdutoForm,
+    RegraDescontoForm,
+    SugestaoDescontoFiltroForm,
+)
 
 class TelaLoginView(LoginView):
 
@@ -74,7 +82,7 @@ class CategoriaUpdateView(GerenteRequiredMixin, UpdateView):
 class CategoriaSoftDeleteView(GerenteRequiredMixin, View):
     def post(self, request, pk):
         categoria = get_object_or_404(Categoria, pk=pk)
-        categoria.delete()  # soft delete
+        categoria.delete()  
         messages.success(request, f'Categoria "{categoria.nome}" excluída.')
         return redirect("gerente:categoria_list")
 
@@ -255,4 +263,74 @@ class PrejuizoListView(GerenteRequiredMixin, ListView):
         context["atalho_semana"] = {"data_inicio": inicio_semana, "data_fim": hoje}
         context["atalho_30_dias"] = {"data_inicio": hoje - timedelta(days=30), "data_fim": hoje}
 
+        return context
+
+class RegraDescontoListView(GerenteRequiredMixin, ListView):
+    model = RegraDesconto
+    template_name = "gerente/regra_desconto_list.html"
+    context_object_name = "regras"
+    paginate_by = 30
+
+    def get_queryset(self):
+        return super().get_queryset().select_related("categoria")
+
+
+class RegraDescontoCreateView(GerenteRequiredMixin, CreateView):
+    model = RegraDesconto
+    form_class = RegraDescontoForm
+    template_name = "gerente/regra_desconto_form.html"
+    success_url = reverse_lazy("gerente:regra_desconto_list")
+
+    def form_valid(self, form):
+        messages.success(self.request, "Regra de desconto criada com sucesso.")
+        return super().form_valid(form)
+
+
+class RegraDescontoDeleteView(GerenteRequiredMixin, View):
+
+    def post(self, request, pk):
+        regra = get_object_or_404(RegraDesconto, pk=pk)
+        descricao = str(regra)
+        regra.delete()
+        messages.success(request, f'Regra "{descricao}" excluída.')
+        return redirect("gerente:regra_desconto_list")
+
+
+class SugestaoDescontoListView(GerenteRequiredMixin, ListView):
+
+    template_name = "gerente/sugestao_desconto_list.html"
+    context_object_name = "sugestoes"
+    paginate_by = 50
+
+    def get_queryset(self):
+        hoje = timezone.now().date()
+        lotes = (
+            Lote.objects.select_related("produto", "produto__categoria")
+            .prefetch_related("produto__categoria__regras_desconto")
+            .filter(esgotado=False, data_validade__date__gte=hoje)
+        )
+
+        self.filtro_form = SugestaoDescontoFiltroForm(self.request.GET or None)
+        if self.filtro_form.is_valid() and self.filtro_form.cleaned_data.get("categoria"):
+            lotes = lotes.filter(produto__categoria=self.filtro_form.cleaned_data["categoria"])
+
+        sugestoes = []
+        for lote in lotes:
+            regra = lote.regra_desconto_aplicavel()
+            if not regra:
+                continue
+            preco_sugerido = lote.preco_sugerido_desconto
+            sugestoes.append(
+                {
+                    "lote": lote,
+                    "regra": regra,
+                    "preco_sugerido": preco_sugerido,
+                    "abaixo_do_custo": preco_sugerido < lote.custo_unitario_compra,
+                }
+            )
+        return sugestoes
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["filtro_form"] = self.filtro_form
         return context

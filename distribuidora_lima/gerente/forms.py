@@ -1,7 +1,7 @@
 from django import forms
 from django.contrib.auth.forms import AuthenticationForm
 
-from produtos.models import Categoria, Lote, Produto
+from produtos.models import Categoria, Lote, Produto, RegraDesconto
 
 
 class LoginForm(AuthenticationForm):
@@ -72,6 +72,38 @@ class PrejuizoFiltroForm(BootstrapFormMixin, forms.Form):
                 "A data inicial não pode ser depois da data final."
             )
         return cleaned_data
+
+
+class RegraDescontoForm(BootstrapFormMixin, forms.ModelForm):
+    class Meta:
+        model = RegraDesconto
+        fields = ["categoria", "percentual", "dias_para_vencimento"]
+
+    def clean(self):
+        cleaned_data = super().clean()
+        categoria = cleaned_data.get("categoria")
+        percentual = cleaned_data.get("percentual")
+        dias = cleaned_data.get("dias_para_vencimento")
+
+        if categoria and percentual is not None and dias is not None:
+            existe = RegraDesconto.objects.filter(
+                categoria=categoria,
+                percentual=percentual,
+                dias_para_vencimento=dias,
+            ).exists()
+            if existe:
+                raise forms.ValidationError(
+                    "Essa regra já existe (mesma categoria, percentual e dias)."
+                )
+        return cleaned_data
+
+
+class SugestaoDescontoFiltroForm(BootstrapFormMixin, forms.Form):
+    categoria = forms.ModelChoiceField(
+        queryset=Categoria.objects.all(),
+        required=False,
+        empty_label="Todas as categorias",
+    )
 
 
 class LoteFiltroForm(BootstrapFormMixin, forms.Form):

@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Categoria, Lote, Produto, ProdutoSKU
+from .models import Categoria, Lote, Produto, ProdutoSKU, RegraDesconto
 
 
 class CategoriaSerializer(serializers.ModelSerializer):
@@ -70,5 +70,31 @@ class LoteSerializer(serializers.ModelSerializer):
         if not data_validade and not tempo_vencimento:
             raise serializers.ValidationError(
                 "Informe 'data_validade' ou 'tempo_vencimento' (pelo menos um dos dois)."
+            )
+        return attrs
+
+
+class RegraDescontoSerializer(serializers.ModelSerializer):
+    categoria_nome = serializers.CharField(source="categoria.nome", read_only=True)
+
+    class Meta:
+        model = RegraDesconto
+        fields = [
+            "id",
+            "categoria",
+            "categoria_nome",
+            "percentual",
+            "dias_para_vencimento",
+        ]
+        read_only_fields = ["id"]
+
+    def validate(self, attrs):
+        """Replica RegraDesconto.clean() aqui para o erro voltar como 400 da API."""
+        percentual = attrs.get(
+            "percentual", getattr(self.instance, "percentual", None)
+        )
+        if percentual is not None and not (0 < percentual <= 100):
+            raise serializers.ValidationError(
+                {"percentual": "'percentual' deve estar entre 0 (exclusivo) e 100."}
             )
         return attrs

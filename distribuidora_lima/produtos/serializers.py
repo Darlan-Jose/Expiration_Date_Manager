@@ -76,25 +76,26 @@ class LoteSerializer(serializers.ModelSerializer):
 
 class RegraDescontoSerializer(serializers.ModelSerializer):
     categoria_nome = serializers.CharField(source="categoria.nome", read_only=True)
-
+ 
     class Meta:
         model = RegraDesconto
-        fields = [
-            "id",
-            "categoria",
-            "categoria_nome",
-            "percentual",
-            "dias_para_vencimento",
-        ]
-        read_only_fields = ["id"]
-
+        fields = ["id", "categoria", "categoria_nome", "percentual", "dias_para_vencimento"]
+ 
     def validate(self, attrs):
-        """Replica RegraDesconto.clean() aqui para o erro voltar como 400 da API."""
-        percentual = attrs.get(
-            "percentual", getattr(self.instance, "percentual", None)
+        categoria = attrs.get("categoria", getattr(self.instance, "categoria", None))
+        percentual = attrs.get("percentual", getattr(self.instance, "percentual", None))
+        dias = attrs.get(
+            "dias_para_vencimento", getattr(self.instance, "dias_para_vencimento", None)
         )
-        if percentual is not None and not (0 < percentual <= 100):
-            raise serializers.ValidationError(
-                {"percentual": "'percentual' deve estar entre 0 (exclusivo) e 100."}
+ 
+        if categoria and percentual is not None and dias is not None:
+            qs = RegraDesconto.objects.filter(
+                categoria=categoria, percentual=percentual, dias_para_vencimento=dias
             )
+            if self.instance:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                raise serializers.ValidationError(
+                    "Essa regra já existe (mesma categoria, percentual e dias)."
+                )
         return attrs

@@ -81,21 +81,30 @@ class RegraDescontoForm(BootstrapFormMixin, forms.ModelForm):
 
     def clean(self):
         cleaned_data = super().clean()
-        categoria = cleaned_data.get("categoria")
-        percentual = cleaned_data.get("percentual")
-        dias = cleaned_data.get("dias_para_vencimento")
+        categoria = cleaned_data.get("categoria", getattr(self.instance, "categoria", None))
+        percentual = cleaned_data.get("percentual", getattr(self.instance, "percentual", None))
+        dias = cleaned_data.get(
+            "dias_para_vencimento", getattr(self.instance, "dias_para_vencimento", None)
+        )
 
         if categoria and percentual is not None and dias is not None:
             existe = RegraDesconto.objects.filter(
                 categoria=categoria,
                 percentual=percentual,
                 dias_para_vencimento=dias,
-            ).exists()
-            if existe:
+            )
+            if self.instance and self.instance.pk:
+                existe = existe.exclude(pk=self.instance.pk)
+            if existe.exists():
                 raise forms.ValidationError(
                     "Essa regra já existe (mesma categoria, percentual e dias)."
                 )
         return cleaned_data
+
+    def validate_unique(self):
+        if any("Essa regra já existe" in erro for erro in self.non_field_errors()):
+            return
+        super().validate_unique()
 
 
 class SugestaoDescontoFiltroForm(BootstrapFormMixin, forms.Form):

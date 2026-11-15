@@ -23,6 +23,7 @@ urlpatterns = [
     path("relatorios/prejuizo/", views.PrejuizoListView.as_view(), name="prejuizo_list"),
     path("descontos/regras/", views.RegraDescontoListView.as_view(), name="regra_desconto_list"),
     path("descontos/regras/novo/", views.RegraDescontoCreateView.as_view(), name="regra_desconto_create"),
+    path("descontos/regras/<int:pk>/editar/", views.RegraDescontoUpdateView.as_view(), name="regra_desconto_update"),
     path("descontos/regras/<int:pk>/excluir/", views.RegraDescontoDeleteView.as_view(), name="regra_desconto_delete"),
     path("descontos/sugestoes/", views.SugestaoDescontoListView.as_view(), name="sugestao_desconto_list"),
 ]

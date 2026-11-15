@@ -286,6 +286,17 @@ class RegraDescontoCreateView(GerenteRequiredMixin, CreateView):
         return super().form_valid(form)
 
 
+class RegraDescontoUpdateView(GerenteRequiredMixin, UpdateView):
+    model = RegraDesconto
+    form_class = RegraDescontoForm
+    template_name = "gerente/regra_desconto_form.html"
+    success_url = reverse_lazy("gerente:regra_desconto_list")
+
+    def form_valid(self, form):
+        messages.success(self.request, "Regra de desconto atualizada com sucesso.")
+        return super().form_valid(form)
+
+
 class RegraDescontoDeleteView(GerenteRequiredMixin, View):
 
     def post(self, request, pk):
